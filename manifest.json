@@ -1,0 +1,18 @@
+{
+  "name": "日本百名城 巡城録",
+  "short_name": "百名城巡城録",
+  "description": "日本100名城の訪問記録・写真・城主・逸話・周辺グルメ・Googleマップ経路計画アプリ",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f6f3ec",
+  "theme_color": "#16283b",
+  "lang": "ja",
+  "icons": [
+    {
+      "src": "assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

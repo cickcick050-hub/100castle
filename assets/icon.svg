@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#16283b"/>
+      <stop offset="100%" stop-color="#244463"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="108" fill="url(#bg)"/>
+  <rect x="44" y="44" width="424" height="424" rx="84" fill="none" stroke="#ffd98e" stroke-width="10" opacity="0.7"/>
+  <!-- 城シルエット -->
+  <polygon points="120,390 155,290 357,290 392,390" fill="#e8e2d5" opacity="0.22"/>
+  <rect x="176" y="236" width="160" height="54" fill="#ffffff" opacity="0.92"/>
+  <path d="M142,240 Q256,210 370,240 L345,218 L167,218 Z" fill="#c23b2b"/>
+  <rect x="200" y="176" width="112" height="44" fill="#ffffff" opacity="0.95"/>
+  <path d="M168,180 Q256,154 344,180 L322,162 L190,162 Z" fill="#c23b2b"/>
+  <rect x="224" y="128" width="64" height="36" fill="#ffffff"/>
+  <path d="M196,132 Q256,102 316,132 L292,114 L220,114 Z" fill="#c23b2b"/>
+  <!-- 朱印バッジ -->
+  <circle cx="386" cy="126" r="46" fill="#c23b2b" stroke="#ffd98e" stroke-width="5"/>
+  <text x="386" y="142" text-anchor="middle" fill="#ffffff" font-family="serif" font-size="44" font-weight="bold">城</text>
+  <text x="256" y="440" text-anchor="middle" fill="#ffd98e" font-family="serif" font-size="42" font-weight="bold" letter-spacing="8">百名城</text>
+</svg>

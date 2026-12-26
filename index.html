@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>日本百名城 巡城録 — 訪問記録＆旅ルートプランナー</title>
+  <meta name="theme-color" content="#16283b" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="百名城巡城録" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="assets/icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Shippori+Mincho:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <!-- ヘッダー -->
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand" id="brand-home" role="button" tabindex="0">
+        <div class="brand-crest" aria-hidden="true">城</div>
+        <div class="brand-text">
+          <h1>日本百名城 巡城録</h1>
+          <p class="brand-sub">歴史・グルメ・旅の経路と訪問の記憶を一冊に</p>
+        </div>
+      </div>
+
+      <div class="header-stats">
+        <div class="stat-pill visited-pill" title="訪問済み城数">
+          <span class="stat-label">制覇</span>
+          <strong id="header-visited-count">0</strong><span class="stat-denom">/100</span>
+        </div>
+        <div class="stat-pill stamp-pill" title="100名城スタンプ取得数">
+          <span class="stat-label">印</span>
+          <strong id="header-stamp-count">0</strong>
+        </div>
+        <button class="icon-btn drive-btn" id="btn-drive-open" title="Google Drive 自動同期">
+          <span id="header-drive-label">☁️ Drive同期</span>
+        </button>
+        <button class="icon-btn" id="btn-backup-open" title="データのバックアップ・復元">
+          <span>💾 保存/復元</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- ナビゲーションタブ -->
+    <nav class="main-nav" aria-label="メインナビゲーション">
+      <button class="nav-tab active" data-tab="explore">🏯 城を探す</button>
+      <button class="nav-tab" data-tab="map">🗺️ 日本地図</button>
+      <button class="nav-tab" data-tab="journal">📔 訪問記録</button>
+      <button class="nav-tab" data-tab="route">
+        🧭 ルート計画
+        <span class="badge hidden" id="nav-route-badge">0</span>
+      </button>
+    </nav>
+  </header>
+
+  <!-- メインコンテンツ -->
+  <main class="app-main">
+    <!-- 1. 城を探すビュー -->
+    <section id="view-explore" class="view-section active">
+      <div class="filter-panel">
+        <div class="search-row">
+          <div class="search-box">
+            <span class="search-icon">🔍</span>
+            <input
+              type="search"
+              id="search-input"
+              placeholder="城名・城主・都道府県・逸話・グルメ・観光スポットで検索（例：信長、現存天守、うどん…）"
+            />
+            <button id="search-clear" class="clear-btn hidden" title="クリア">×</button>
+          </div>
+          <div class="view-mode-toggle" role="group" aria-label="表示切替">
+            <button class="mode-btn active" data-viewmode="grid" title="カード表示">▦ カード</button>
+            <button class="mode-btn" data-viewmode="stamp" title="スタンプ帳表示">💮 印帳</button>
+          </div>
+        </div>
+
+        <div class="filter-row">
+          <div class="region-chips" id="region-chips"></div>
+        </div>
+
+        <div class="filter-row secondary-filters">
+          <div class="filter-group">
+            <label for="status-filter">状態：</label>
+            <select id="status-filter">
+              <option value="all">すべて表示</option>
+              <option value="visited">訪問済みのみ</option>
+              <option value="unvisited">未訪問のみ</option>
+              <option value="want">行きたいリスト</option>
+              <option value="stamped">スタンプ取得済み</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label for="feature-filter">特徴：</label>
+            <select id="feature-filter">
+              <option value="all">指定なし</option>
+              <option value="tenshu12">現存12天守</option>
+              <option value="kokuhou5">国宝五城</option>
+              <option value="yamajiro">山城</option>
+              <option value="umijiro">海城・水城</option>
+              <option value="gusuku">琉球グスク・古代城</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label for="sort-select">並び順：</label>
+            <select id="sort-select">
+              <option value="id-asc">名城番号順（1→100）</option>
+              <option value="id-desc">名城番号逆順（100→1）</option>
+              <option value="visited-first">訪問済み優先</option>
+              <option value="want-first">行きたい優先</option>
+            </select>
+          </div>
+          <div class="result-count" id="result-count">100城を表示中</div>
+        </div>
+      </div>
+
+      <div id="castle-list-container" class="castle-grid"></div>
+    </section>
+
+    <!-- 2. 日本地図ビュー -->
+    <section id="view-map" class="view-section">
+      <div class="section-intro">
+        <h2>日本百名城 インタラクティブマップ</h2>
+        <p>全国の100名城の制覇状況と、現在作成中のルート経路を地図上で確認できます。城ピンをクリックすると詳細が開きます。</p>
+      </div>
+      <div id="japan-map-container" class="map-card"></div>
+    </section>
+
+    <!-- 3. 訪問記録・制覇ダッシュボードビュー -->
+    <section id="view-journal" class="view-section">
+      <div id="journal-dashboard"></div>
+      <div class="journal-subtabs">
+        <button class="subtab-btn active" data-jsub="timeline">📅 訪問タイムライン</button>
+        <button class="subtab-btn" data-jsub="gallery">📸 思い出写真ギャラリー</button>
+      </div>
+      <div id="journal-content"></div>
+    </section>
+
+    <!-- 4. ルートプランナービュー -->
+    <section id="view-route" class="view-section">
+      <div class="route-layout">
+        <div class="route-editor-card">
+          <div class="route-header">
+            <div>
+              <h2>🧭 城めぐり交通ルート計画</h2>
+              <p class="muted-text">連続で城を巡ったり、周辺の観光スポット・人気飲食店を自由に経由地へ追加してGoogleマップで経路検索できます。</p>
+            </div>
+            <div class="route-header-actions">
+              <button class="btn btn-outline btn-sm" id="btn-route-optimize" title="出発地を固定し座標がある経由地を近い順に並び替えます">✨ 近い順に並替</button>
+              <button class="btn btn-outline btn-sm" id="btn-route-clear">🗑️ クリア</button>
+            </div>
+          </div>
+
+          <!-- 移動手段＆現在地設定 -->
+          <div class="route-options-bar">
+            <div class="travel-modes" id="travel-modes">
+              <button class="travel-btn active" data-mode="driving">🚗 車</button>
+              <button class="travel-btn" data-mode="transit">🚃 電車・バス</button>
+              <button class="travel-btn" data-mode="walking">🚶 徒歩</button>
+              <button class="travel-btn" data-mode="bicycling">🚲 自転車</button>
+            </div>
+            <label class="checkbox-pill">
+              <input type="checkbox" id="chk-use-current-loc" />
+              <span>現在地を出発地にする</span>
+            </label>
+          </div>
+
+          <!-- 経由地クイック追加エリア -->
+          <div class="add-stop-box">
+            <div class="add-stop-tabs">
+              <button class="mini-tab active" data-addtype="custom">📍 任意の場所を追加</button>
+              <button class="mini-tab" data-addtype="castle">🏯 100名城から追加</button>
+            </div>
+            <div id="add-stop-custom" class="add-stop-form">
+              <input type="text" id="custom-stop-input" placeholder="出発地・経由地を入力（例：東京駅、〇〇ホテル、〇〇インター、飲食店名など）" />
+              <select id="custom-stop-kind">
+                <option value="custom">任意の場所</option>
+                <option value="gourmet">飲食店</option>
+                <option value="spot">観光スポット</option>
+              </select>
+              <button class="btn btn-primary" id="btn-add-custom-stop">＋ 追加</button>
+            </div>
+            <div id="add-stop-castle" class="hidden">
+              <div class="add-stop-form">
+                <select id="castle-stop-select"></select>
+                <button class="btn btn-primary" id="btn-add-castle-stop">＋ 城を追加</button>
+              </div>
+              <div id="castle-stop-nearby-chips" class="nearby-quick-chips"></div>
+            </div>
+          </div>
+
+          <!-- 経由地リスト -->
+          <div id="route-stops-list" class="route-stops-list"></div>
+
+          <!-- Googleマップ起動＆ルート保存 -->
+          <div id="route-launch-area" class="route-launch-area"></div>
+        </div>
+
+        <!-- 保存済みルートプランサイドバー -->
+        <aside class="saved-routes-card">
+          <h3>📂 保存した旅プラン</h3>
+          <div class="save-plan-form">
+            <input type="text" id="save-route-name" placeholder="プラン名（例：信州3城と蕎麦巡り）" />
+            <button class="btn btn-secondary" id="btn-save-route">保存</button>
+          </div>
+          <div id="saved-routes-list" class="saved-routes-list"></div>
+
+          <div class="route-tips-box">
+            <h4>💡 便利な使い方</h4>
+            <ul>
+              <li>各城の詳細ページにある<strong>「近隣の観光スポット」</strong>や<strong>「人気の飲食店」</strong>からも、ワンクリックで経由地に追加できます。</li>
+              <li>経由地カードは<strong>ドラッグ＆ドロップ</strong>または <strong>↑ ↓ ボタン</strong>で自由に順番を変更できます。</li>
+              <li>複数城を車でハシゴする際は<strong>「✨ 近い順に並替」</strong>が便利です。</li>
+            </ul>
+          </div>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <!-- 画面下フローティングルートバー（ルートに1件以上入っているとき表示） -->
+  <div id="floating-route-bar" class="floating-route-bar hidden">
+    <div class="frb-info">
+      <span class="frb-badge" id="frb-count">0</span>
+      <span class="frb-summary" id="frb-summary">経由地が設定されています</span>
+    </div>
+    <div class="frb-actions">
+      <button class="btn btn-sm btn-outline-light" id="frb-open-planner">ルート編集</button>
+      <a class="btn btn-sm btn-gold" id="frb-open-gmaps" href="#" target="_blank" rel="noopener noreferrer">🗺️ Googleマップで検索</a>
+    </div>
+  </div>
+
+  <!-- 城詳細モーダル -->
+  <div id="castle-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-castle-title">
+    <div class="modal-container castle-modal-container">
+      <button class="modal-close" id="castle-modal-close" aria-label="閉じる">×</button>
+      <div id="castle-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- 写真ライトボックスモーダル -->
+  <div id="lightbox-modal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="lightbox-content">
+      <button class="modal-close lightbox-close" id="lightbox-close" aria-label="閉じる">×</button>
+      <img id="lightbox-img" src="" alt="拡大写真" />
+      <p id="lightbox-caption" class="lightbox-caption"></p>
+    </div>
+  </div>
+
+  <!-- Google Drive 自動同期モーダル -->
+  <div id="drive-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="drive-modal-title">
+    <div class="modal-container backup-modal-container">
+      <button class="modal-close" id="drive-modal-close" aria-label="閉じる">×</button>
+      <h2 id="drive-modal-title">☁️ Google Drive 自動同期</h2>
+      <p class="muted-text">あなたの Google Drive 内に専用フォルダ（<strong>日本百名城_巡城録</strong>）を作成し、訪問記録・スタンプ・写真・保存ルートを自動同期します。PCとiPhoneで同じ記録を安全に共有できます。</p>
+
+      <div id="drive-status-panel" class="drive-status-panel"></div>
+
+      <div class="backup-card" style="margin-top:14px;">
+        <h3>🔑 Google OAuth クライアントID設定</h3>
+        <p id="drive-client-hint">Google Cloud Console で取得した「ウェブ アプリケーション用クライアントID」を設定します（<code>js/config.js</code> に直接書いておくと全端末で自動適用されます）。</p>
+        <div class="save-plan-form" style="margin-top:8px;">
+          <input type="text" id="drive-client-id-input" placeholder="例: 1234567890-xxxx.apps.googleusercontent.com" />
+          <button class="btn btn-primary btn-sm" id="btn-save-client-id">設定を保存</button>
+        </div>
+        <details class="drive-setup-details">
+          <summary>📖 クライアントIDの取得手順（初回のみ・無料）</summary>
+          <ol>
+            <li><a href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer">Google Cloud Console</a> で新しいプロジェクトを作成</li>
+            <li>「APIとサービス → ライブラリ」から <strong>Google Drive API</strong> を有効化</li>
+            <li>「OAuth 同意画面」で <strong>外部</strong> を選択し、テストユーザーにご自身のGmailアドレスを追加</li>
+            <li>「認証情報 → OAuth クライアント ID（ウェブ アプリケーション）」を作成し、<strong>承認済みの JavaScript 生成元</strong> に GitHub Pages のURL（例：<code>https://ユーザー名.github.io</code>）を登録</li>
+            <li>発行されたクライアントIDを上欄または <code>js/config.js</code> に貼り付ければ完了！</li>
+          </ol>
+        </details>
+      </div>
+    </div>
+  </div>
+
+  <!-- バックアップ・復元モーダル -->
+  <div id="backup-modal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-container backup-modal-container">
+      <button class="modal-close" id="backup-modal-close" aria-label="閉じる">×</button>
+      <h2>💾 データのバックアップ・復元</h2>
+      <p class="muted-text">訪問記録・写真・スタンプ・保存ルートはこのブラウザ（IndexedDB）に自動保存されます。機種変更やバックアップ用にJSONファイルとして書き出し・読み込みができます。</p>
+      <div class="backup-actions">
+        <div class="backup-card">
+          <h3>📤 エクスポート（書き出し）</h3>
+          <p>現在の記録と写真をすべて1つのJSONファイルに保存します。</p>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="btn-export-full">写真込みで書き出し</button>
+            <button class="btn btn-outline" id="btn-export-lite">文字データのみ書き出し</button>
+          </div>
+        </div>
+        <div class="backup-card">
+          <h3>📥 インポート（読み込み）</h3>
+          <p>書き出したJSONファイルを読み込んでデータを復元・統合します。</p>
+          <input type="file" id="import-file-input" accept="application/json,.json" />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- トースト通知 -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- Google Identity Services (Google Drive OAuth用・オフライン時は自動でスキップ) -->
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+
+  <!-- データ＆アプリスクリプト（file://でも動作する通常script構成） -->
+  <script src="js/config.js"></script>
+  <script src="js/data/castles_1.js"></script>
+  <script src="js/data/castles_2.js"></script>
+  <script src="js/data/castles_3.js"></script>
+  <script src="js/data/castles_4.js"></script>
+  <script src="js/db.js"></script>
+  <script src="js/gdriveSync.js"></script>
+  <script src="js/wikiImages.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/routePlanner.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
