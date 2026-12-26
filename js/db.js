@@ -175,6 +175,156 @@ window.CastleDB = (function () {
     return withStore(storeName, 'readwrite', (store) => store.delete(key));
   }
 
+  // 画像から撮影日（EXIF DateTimeOriginal 優先 → ファイル名 → ファイル更新日）を抽出
+  function formatYmd(year, month, day) {
+    const y = Number(year);
+    const m = Number(month);
+    const d = Number(day);
+    if (y < 1980 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+    const dt = new Date(y, m - 1, d);
+    if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) return null;
+    return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  }
+
+  function parseExifDateString(str) {
+    if (!str) return null;
+    const m = str.match(/(\d{4})[:\-/](\d{2})[:\-/](\d{2})/);
+    if (!m) return null;
+    return formatYmd(m[1], m[2], m[3]);
+  }
+
+  function readAscii(view, offset, length) {
+    let out = '';
+    const end = Math.min(view.byteLength, offset + length);
+    for (let i = offset; i < end; i++) {
+      const code = view.getUint8(i);
+      if (code === 0) break;
+      out += String.fromCharCode(code);
+    }
+    return out;
+  }
+
+  function parseTiffExifDate(view, tiffStart) {
+    if (tiffStart + 8 > view.byteLength) return null;
+    const endian = view.getUint16(tiffStart, false);
+    let littleEndian;
+    if (endian === 0x4949) littleEndian = true; // 'II'
+    else if (endian === 0x4d4d) littleEndian = false; // 'MM'
+    else return null;
+
+    if (view.getUint16(tiffStart + 2, littleEndian) !== 0x002a) return null;
+    const firstIfdOffset = view.getUint32(tiffStart + 4, littleEndian);
+    const ifd0Start = tiffStart + firstIfdOffset;
+
+    const readIfd = (ifdStart) => {
+      const tags = {};
+      if (ifdStart + 2 > view.byteLength) return tags;
+      const count = view.getUint16(ifdStart, littleEndian);
+      for (let i = 0; i < count; i++) {
+        const entry = ifdStart + 2 + i * 12;
+        if (entry + 12 > view.byteLength) break;
+        const tag = view.getUint16(entry, littleEndian);
+        const type = view.getUint16(entry + 2, littleEndian);
+        const numValues = view.getUint32(entry + 4, littleEndian);
+        if (tag === 0x8769) {
+          // ExifIFD ポインタ
+          tags.exifIfdOffset = view.getUint32(entry + 8, littleEndian);
+        } else if (type === 2 && (tag === 0x9003 || tag === 0x9004 || tag === 0x0132)) {
+          // ASCII文字列の日時タグ
+          const valOffset = numValues > 4 ? tiffStart + view.getUint32(entry + 8, littleEndian) : entry + 8;
+          tags[tag] = readAscii(view, valOffset, numValues);
+        }
+      }
+      return tags;
+    };
+
+    const ifd0 = readIfd(ifd0Start);
+    let exifTags = {};
+    if (ifd0.exifIfdOffset) {
+      exifTags = readIfd(tiffStart + ifd0.exifIfdOffset);
+    }
+
+    // 優先順: DateTimeOriginal (0x9003) -> DateTimeDigitized (0x9004) -> DateTime (0x0132)
+    const raw = exifTags[0x9003] || exifTags[0x9004] || ifd0[0x0132] || exifTags[0x0132];
+    const parsed = parseExifDateString(raw);
+    return parsed ? { date: parsed, source: 'exif', raw } : null;
+  }
+
+  function parseExifDateFromBuffer(buffer) {
+    const view = new DataView(buffer);
+    if (view.byteLength < 12) return null;
+
+    // 1. JPEG の APP1 セグメントを標準走査
+    if (view.getUint16(0, false) === 0xffd8) {
+      let offset = 2;
+      while (offset + 4 < view.byteLength) {
+        if (view.getUint8(offset) !== 0xff) break;
+        const marker = view.getUint8(offset + 1);
+        offset += 2;
+        if (marker === 0xd9 || marker === 0xda) break; // EOI / SOS
+        if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+        const size = view.getUint16(offset, false);
+        if (size < 2 || offset + size > view.byteLength) break;
+        if (marker === 0xe1 && size > 8) {
+          // 'Exif\0\0' チェック
+          if (readAscii(view, offset + 2, 4) === 'Exif' && view.getUint16(offset + 6, false) === 0x0000) {
+            const hit = parseTiffExifDate(view, offset + 8);
+            if (hit) return hit;
+          }
+        }
+        offset += size;
+      }
+    }
+
+    // 2. 汎用フォールバック（HEIC / PNG eXIf / WebP 等のバイナリ内 'Exif\0\0' スキャン）
+    const bytes = new Uint8Array(buffer);
+    const maxScan = Math.min(bytes.length - 14, 512 * 1024);
+    for (let i = 0; i < maxScan; i++) {
+      if (
+        bytes[i] === 0x45 && // E
+        bytes[i + 1] === 0x78 && // x
+        bytes[i + 2] === 0x69 && // i
+        bytes[i + 3] === 0x66 && // f
+        bytes[i + 4] === 0x00 &&
+        bytes[i + 5] === 0x00
+      ) {
+        const hit = parseTiffExifDate(view, i + 6);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  }
+
+  function parseDateFromFilename(name) {
+    if (!name) return null;
+    // IMG_20240503_123456.jpg / 2024-05-03_castle.png 等
+    const m = name.match(/(?:^|[^0-9])(20\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])(?:[^0-9]|$)/);
+    if (!m) return null;
+    const date = formatYmd(m[1], m[2], m[3]);
+    return date ? { date, source: 'filename' } : null;
+  }
+
+  async function extractPhotoDate(file) {
+    if (!file) return null;
+    try {
+      // 先頭512KBだけ読み込んで高速EXIF解析（JPEG/HEICのEXIFは通常先頭領域にある）
+      const slice = file.slice(0, 512 * 1024);
+      const buffer = await slice.arrayBuffer();
+      const exifHit = parseExifDateFromBuffer(buffer);
+      if (exifHit) return exifHit;
+    } catch (_) {}
+
+    const nameHit = parseDateFromFilename(file.name);
+    if (nameHit) return nameHit;
+
+    if (file.lastModified && file.lastModified > 0) {
+      const dt = new Date(file.lastModified);
+      const date = formatYmd(dt.getFullYear(), dt.getMonth() + 1, dt.getDate());
+      if (date) return { date, source: 'fileModified' };
+    }
+    return null;
+  }
+
   // 画像リサイズ・圧縮ユーティリティ
   function resizeImageFile(file, maxSide = 1280, quality = 0.82) {
     return new Promise((resolve, reject) => {
@@ -215,6 +365,7 @@ window.CastleDB = (function () {
   return {
     openDB,
     genId,
+    extractPhotoDate,
     resizeImageFile,
 
     // 城ステータス
@@ -232,6 +383,7 @@ window.CastleDB = (function () {
         visited: !!state.visited,
         wantToVisit: !!state.wantToVisit,
         stamped: !!state.stamped,
+        coverPhotoId: state.coverPhotoId || null,
         updatedAt: Date.now()
       };
       await putOne('castleStates', record);
@@ -336,8 +488,8 @@ window.CastleDB = (function () {
     async getCachedImage(castleId) {
       return getOne('imageCache', castleId);
     },
-    async setCachedImage(castleId, url) {
-      return putOne('imageCache', { castleId, url, fetchedAt: Date.now() });
+    async setCachedImage(castleId, url, version = 2) {
+      return putOne('imageCache', { castleId, url, version, fetchedAt: Date.now() });
     },
 
     // Google Drive 同期用スナップショット取得・反映

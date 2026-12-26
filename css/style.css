@@ -601,6 +601,19 @@ button, input, select, textarea {
   backdrop-filter: blur(4px);
 }
 
+.card-myphoto-badge {
+  position: absolute;
+  bottom: 8px;
+  left: 10px;
+  background: rgba(194, 59, 43, 0.88);
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  backdrop-filter: blur(4px);
+}
+
 .card-status-badges {
   position: absolute;
   top: 10px;
@@ -1680,6 +1693,49 @@ button, input, select, textarea {
   opacity: 0.85;
 }
 
+.hero-photo-switch {
+  position: absolute;
+  top: 14px;
+  left: 16px;
+  z-index: 6;
+  background: rgba(22, 40, 59, 0.82);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  backdrop-filter: blur(4px);
+}
+
+.hero-photo-switch:hover {
+  background: var(--vermilion);
+}
+
+.photo-thumb-cover {
+  position: absolute;
+  bottom: 4px;
+  left: 4px;
+  border: none;
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  background: rgba(22, 40, 59, 0.8);
+  color: #fff;
+  cursor: pointer;
+}
+
+.photo-thumb-cover:hover {
+  background: var(--gold);
+}
+
+.photo-thumb-cover.is-cover {
+  background: var(--gold);
+  color: #fff;
+}
+
 .modal-action-bar {
   background: #fff;
   padding: 14px 24px;
@@ -1954,6 +2010,51 @@ button, input, select, textarea {
   color: #fff;
   cursor: pointer;
   font-size: 0.8rem;
+}
+
+.pending-photo-date {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: rgba(22, 40, 59, 0.78);
+  color: #ffd98e;
+  font-size: 0.65rem;
+  text-align: center;
+  padding: 2px 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.photo-date-detect-banner {
+  margin-top: 10px;
+  padding: 9px 12px;
+  background: var(--matcha-soft);
+  border: 1px solid #b8d9c4;
+  border-radius: 8px;
+  font-size: 0.82rem;
+  color: #264d38;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.photo-date-chip {
+  border: 1px solid #8fc0a3;
+  background: #fff;
+  color: var(--matcha);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.photo-date-chip:hover {
+  background: var(--matcha);
+  color: #fff;
 }
 
 .visit-log-item {

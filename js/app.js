@@ -24,6 +24,7 @@
     },
     activeModalCastleId: null,
     activeModalTab: 'overview',
+    modalHeroPreferWiki: false,
     editingVisitId: null,
     pendingUploadPhotos: [] // 編集中フォームの一時写真
   };
@@ -54,6 +55,8 @@
     updateHeaderStats();
     updateRouteBadgesAndBar();
     renderCastleList();
+    // バックグラウンドで全100城のWikipedia実写真URLを一括プリフェッチ
+    window.WikiImages.ensurePrefetched(appState.castles);
   }
 
   async function onDriveDataMerged() {
@@ -86,7 +89,19 @@
   }
 
   function getCastleState(castleId) {
-    return appState.castleStates[castleId] || { castleId, visited: false, wantToVisit: false, stamped: false };
+    return appState.castleStates[castleId] || { castleId, visited: false, wantToVisit: false, stamped: false, coverPhotoId: null };
+  }
+
+  // 城の表紙に使う自分の写真を取得（明示指定された coverPhotoId 優先、なければ最新の自分の写真）
+  function getCoverUserPhoto(castleId) {
+    const castlePhotos = appState.photos.filter((p) => p.castleId === castleId);
+    if (castlePhotos.length === 0) return null;
+    const st = getCastleState(castleId);
+    if (st.coverPhotoId) {
+      const explicit = castlePhotos.find((p) => p.id === st.coverPhotoId);
+      if (explicit) return explicit;
+    }
+    return castlePhotos[0];
   }
 
   function showToast(message) {
@@ -511,12 +526,14 @@
         const castleVisits = appState.visits.filter((v) => v.castleId === c.id);
         const latestVisit = castleVisits[0];
         const inRoute = routeCastleIds.has(c.id);
+        const userCover = getCoverUserPhoto(c.id);
 
         return `
           <article class="castle-card ${st.visited ? 'is-visited' : ''}" data-castle-id="${c.id}">
             <div class="card-thumb-wrap">
               <img class="card-thumb" alt="${escapeHtml(c.name)}" />
               <span class="card-no-badge">No.${c.id}</span>
+              ${userCover ? '<span class="card-myphoto-badge">📷 自分の写真</span>' : ''}
               <div class="card-status-badges">
                 ${st.visited ? '<span class="status-tag visited">訪問済</span>' : ''}
                 ${st.stamped ? '<span class="status-tag stamp">印</span>' : ''}
@@ -553,9 +570,10 @@
       const castle = appState.castles.find((x) => x.id === id);
       const img = card.querySelector('.card-thumb');
 
-      // ユーザー撮影写真があればそれを優先サムネイルに表示可能、なければWikipedia実写真
-      const userPhoto = appState.photos.find((p) => p.castleId === id);
+      // ユーザー撮影写真があれば表紙として優先表示、なければWikipedia実写真
+      const userPhoto = getCoverUserPhoto(id);
       if (userPhoto) {
+        img.dataset.userPhoto = '1';
         img.src = userPhoto.dataUrl;
       } else if (castle) {
         window.WikiImages.observeImage(img, castle);
@@ -988,6 +1006,7 @@
   function openCastleModal(castleId, initialTab = 'overview') {
     appState.activeModalCastleId = castleId;
     appState.activeModalTab = initialTab;
+    appState.modalHeroPreferWiki = false;
     appState.editingVisitId = null;
     appState.pendingUploadPhotos = [];
     document.getElementById('castle-modal').classList.remove('hidden');
@@ -1010,12 +1029,21 @@
     const st = getCastleState(castle.id);
     const visits = appState.visits.filter((v) => v.castleId === castle.id);
     const photos = appState.photos.filter((p) => p.castleId === castle.id);
+    const userCover = getCoverUserPhoto(castle.id);
+    const showUserHero = !!userCover && !appState.modalHeroPreferWiki;
     const singleMapUrl = window.RoutePlanner.buildPlaceSearchUrl(`${castle.name} ${castle.prefecture}`);
 
     const body = document.getElementById('castle-modal-body');
     body.innerHTML = `
       <div class="modal-hero">
-        <img id="modal-hero-img" src="${window.WikiImages.createFallbackSvg(castle)}" alt="${escapeHtml(castle.name)}" />
+        <img id="modal-hero-img" src="${showUserHero ? userCover.dataUrl : window.WikiImages.createFallbackSvg(castle)}" alt="${escapeHtml(castle.name)}" referrerpolicy="no-referrer" />
+        ${
+          userCover
+            ? `<button type="button" class="hero-photo-switch" id="btn-hero-photo-switch">
+                ${showUserHero ? '🏯 城の参考写真を見る' : '📷 自分の表紙写真に戻す'}
+              </button>`
+            : ''
+        }
         <div class="modal-hero-gradient">
           <span class="hero-kicker">日本百名城 第${castle.id}番 ・ ${escapeHtml(castle.region)} / ${escapeHtml(castle.prefecture)}</span>
           <h2 id="modal-castle-title">${escapeHtml(castle.name)}</h2>
@@ -1048,13 +1076,23 @@
       <div class="modal-tab-panel" id="modal-tab-panel"></div>
     `;
 
-    // ヒーロー実写真ロード
+    // ヒーロー実写真ロード（自分の表紙写真表示中でない場合）
     const heroImg = document.getElementById('modal-hero-img');
-    window.WikiImages.getCastleImageUrl(castle).then((url) => {
-      if (url && document.getElementById('modal-hero-img') === heroImg) {
-        heroImg.src = url;
-      }
-    });
+    if (!showUserHero) {
+      window.WikiImages.getCastleImageUrl(castle).then((url) => {
+        if (url && document.getElementById('modal-hero-img') === heroImg) {
+          heroImg.src = url;
+        }
+      });
+    }
+
+    const heroSwitchBtn = document.getElementById('btn-hero-photo-switch');
+    if (heroSwitchBtn) {
+      heroSwitchBtn.addEventListener('click', () => {
+        appState.modalHeroPreferWiki = !appState.modalHeroPreferWiki;
+        renderCastleModal();
+      });
+    }
 
     // ステータストグルイベント
     document.getElementById('btn-toggle-visited').addEventListener('click', async () => {
@@ -1259,9 +1297,10 @@
         </div>
 
         <label class="photo-upload-zone" for="visit-photo-input" style="display:block;">
-          <div>📷 クリックして${editingVisit ? '追加の' : ''}写真を選択（複数選択可・自動リサイズ保存）</div>
+          <div>📷 クリックして${editingVisit ? '追加の' : ''}写真を選択（複数選択可・撮影日から訪問日を自動設定）</div>
           <input type="file" id="visit-photo-input" accept="image/*" multiple class="hidden" />
         </label>
+        <div id="photo-date-detect-banner" class="photo-date-detect-banner hidden"></div>
         <div id="pending-photos-preview" class="pending-photos-preview"></div>
 
         <div style="margin-top:14px;display:flex;justify-content:flex-end;">
@@ -1297,12 +1336,19 @@
                           ? `<div class="photo-strip">
                               ${vPhotos
                                 .map(
-                                  (p) => `
-                                <div class="photo-thumb-card" data-open-photo="${p.id}">
-                                  <img src="${p.dataUrl}" alt="訪問写真" />
-                                  <button type="button" class="photo-thumb-del" data-del-photo="${p.id}" title="この写真を削除">×</button>
-                                </div>
-                              `
+                                  (p) => {
+                                    const currentCover = getCoverUserPhoto(castle.id);
+                                    const isCover = currentCover && currentCover.id === p.id;
+                                    return `
+                                      <div class="photo-thumb-card" data-open-photo="${p.id}">
+                                        <img src="${p.dataUrl}" alt="訪問写真" />
+                                        <button type="button" class="photo-thumb-cover ${isCover ? 'is-cover' : ''}" data-set-cover="${p.id}" title="メイン画面の城カード表紙に設定">
+                                          ${isCover ? '★ 表紙' : '☆ 表紙に'}
+                                        </button>
+                                        <button type="button" class="photo-thumb-del" data-del-photo="${p.id}" title="この写真を削除">×</button>
+                                      </div>
+                                    `;
+                                  }
                                 )
                                 .join('')}
                             </div>`
@@ -1327,18 +1373,31 @@
       });
     }
 
-    // 写真アップロードハンドラ
+    // 写真アップロードハンドラ（元ファイルから撮影日を抽出し訪問日を自動設定）
     document.getElementById('visit-photo-input').addEventListener('change', async (e) => {
       const files = Array.from(e.target.files || []);
+      const newlyDetected = [];
       for (const file of files) {
         try {
-          const dataUrl = await window.CastleDB.resizeImageFile(file);
-          appState.pendingUploadPhotos.push({ id: window.CastleDB.genId('tmp'), dataUrl, caption: file.name.replace(/\.[^.]+$/, '') });
+          const [dateInfo, dataUrl] = await Promise.all([
+            window.CastleDB.extractPhotoDate(file),
+            window.CastleDB.resizeImageFile(file)
+          ]);
+          const item = {
+            id: window.CastleDB.genId('tmp'),
+            dataUrl,
+            caption: file.name.replace(/\.[^.]+$/, ''),
+            photoDate: dateInfo ? dateInfo.date : null,
+            photoDateSource: dateInfo ? dateInfo.source : null
+          };
+          appState.pendingUploadPhotos.push(item);
+          if (dateInfo) newlyDetected.push(dateInfo);
         } catch (err) {
           showToast('一部の画像を読み込めませんでした');
         }
       }
       e.target.value = '';
+      applyDetectedPhotoDate(newlyDetected, !!editingVisit);
       renderPendingPhotos();
     });
 
@@ -1412,6 +1471,21 @@
       });
     });
 
+    // 写真の表紙設定ハンドラ
+    panel.querySelectorAll('[data-set-cover]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const photoId = btn.dataset.setCover;
+        const next = { ...getCastleState(castle.id), coverPhotoId: photoId };
+        appState.castleStates[castle.id] = await window.CastleDB.saveState(next);
+        appState.modalHeroPreferWiki = false;
+        renderCastleModal();
+        renderCastleList();
+        triggerAutoSync();
+        showToast(`${castle.name}のカード表紙写真を変更しました`);
+      });
+    });
+
     // 写真単体削除＆拡大
     panel.querySelectorAll('[data-del-photo]').forEach((btn) => {
       btn.addEventListener('click', async (e) => {
@@ -1435,6 +1509,66 @@
     });
   }
 
+  function applyDetectedPhotoDate(newlyDetected, isEditing) {
+    const banner = document.getElementById('photo-date-detect-banner');
+    const dateInput = document.getElementById('visit-date-input');
+    if (!banner || !dateInput) return;
+
+    // 保留中の全写真から候補日を集約（優先度: exif > filename > fileModified）
+    const priority = { exif: 3, filename: 2, fileModified: 1 };
+    const sourceLabel = {
+      exif: '写真の撮影日（EXIF）',
+      filename: '写真のファイル名日付',
+      fileModified: '写真の更新日'
+    };
+
+    const candidates = appState.pendingUploadPhotos
+      .filter((p) => p.photoDate)
+      .sort((a, b) => (priority[b.photoDateSource] || 0) - (priority[a.photoDateSource] || 0) || a.photoDate.localeCompare(b.photoDate));
+
+    if (candidates.length === 0) {
+      banner.classList.add('hidden');
+      banner.innerHTML = '';
+      return;
+    }
+
+    const best = candidates[0];
+    const uniqueDates = [];
+    const seen = new Set();
+    candidates.forEach((c) => {
+      if (!seen.has(c.photoDate)) {
+        seen.add(c.photoDate);
+        uniqueDates.push(c);
+      }
+    });
+
+    if (!isEditing && newlyDetected.length > 0) {
+      dateInput.value = best.photoDate;
+      showToast(`📷 ${sourceLabel[best.photoDateSource] || '写真の日付'}（${best.photoDate}）を訪問日に自動設定しました`);
+    }
+
+    const statusMsg = isEditing
+      ? `📷 写真から日付を検出しました（クリックで訪問日に反映）：`
+      : `📷 ${sourceLabel[best.photoDateSource] || '写真の日付'}（<strong>${escapeHtml(best.photoDate)}</strong>）を訪問日に自動設定しました`;
+
+    const chips = uniqueDates
+      .map(
+        (c) =>
+          `<button type="button" class="photo-date-chip" data-apply-pdate="${escapeHtml(c.photoDate)}">📅 ${escapeHtml(c.photoDate)}</button>`
+      )
+      .join('');
+
+    banner.innerHTML = `<span>${statusMsg}</span>${isEditing || uniqueDates.length > 1 ? chips : ''}`;
+    banner.classList.remove('hidden');
+
+    banner.querySelectorAll('[data-apply-pdate]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        dateInput.value = btn.dataset.applyPdate;
+        showToast(`訪問日を ${btn.dataset.applyPdate} に設定しました`);
+      });
+    });
+  }
+
   function renderPendingPhotos() {
     const preview = document.getElementById('pending-photos-preview');
     if (!preview) return;
@@ -1443,6 +1577,7 @@
         (p) => `
         <div class="pending-photo-item">
           <img src="${p.dataUrl}" alt="プレビュー" />
+          ${p.photoDate ? `<span class="pending-photo-date">${escapeHtml(p.photoDate)}</span>` : ''}
           <button type="button" class="pending-photo-del" data-rm-tmp="${p.id}">×</button>
         </div>
       `
@@ -1452,6 +1587,7 @@
       btn.addEventListener('click', () => {
         appState.pendingUploadPhotos = appState.pendingUploadPhotos.filter((x) => x.id !== btn.dataset.rmTmp);
         renderPendingPhotos();
+        applyDetectedPhotoDate([], !!appState.editingVisitId);
       });
     });
   }

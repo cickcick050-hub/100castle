@@ -1,12 +1,15 @@
 /**
- * 日本100名城 城写真自動取得＆キャッシュ（Wikipedia API + 和モダンSVGフォールバック）
+ * 日本100名城 城写真自動取得＆キャッシュ（Wikipedia / Wikimedia Commons 一括取得 + 和モダンSVGフォールバック）
+ * - MediaWiki API の 50件一括バッチ取得でレート制限を回避しつつ全100城の実写真を高速取得
+ * - URLの幅書き換えを行わず Wikimedia CDN が返した正規サムネイルURLをそのまま使用
  */
 window.WikiImages = (function () {
   const memoryCache = new Map();
-  const inFlight = new Map();
   const CACHE_TTL = 1000 * 60 * 60 * 24 * 30; // 30日キャッシュ
+  const CACHE_VERSION = 2;
+  let prefetchPromise = null;
 
-  // 城郭タイプに応じた和モダンSVGプレースホルダー生成
+  // 城郭タイプに応じた和モダンSVGプレースホルダー生成（読み込み中・オフライン用）
   function createFallbackSvg(castle) {
     const regionColors = {
       '北海道': ['#24425c', '#3c6b8c', '#c9a66b'],
@@ -41,7 +44,6 @@ window.WikiImages = (function () {
         <path d="M195 135 L240 112 L285 135 Z" fill="rgba(255,255,255,0.28)"/>
       `;
     } else {
-      // 天守シルエット
       silhouette = `
         <polygon points="145,230 165,175 315,175 335,230" fill="rgba(255,255,255,0.15)"/>
         <rect x="180" y="145" width="120" height="30" fill="rgba(255,255,255,0.2)"/>
@@ -72,94 +74,185 @@ window.WikiImages = (function () {
     return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
   }
 
-  async function fetchFromWikipedia(wikiTitle) {
-    // 1. REST Summary API (CORS対応)
+  // MediaWiki Action API で最大50件の城写真を1リクエストで一括取得
+  async function fetchBatchPageImages(castlesChunk) {
+    const titleToCastles = new Map();
+    const titles = [];
+    castlesChunk.forEach((c) => {
+      const t = c.wikiTitle || c.name;
+      if (!titleToCastles.has(t)) {
+        titleToCastles.set(t, []);
+        titles.push(t);
+      }
+      titleToCastles.get(t).push(c);
+    });
+
+    const apiUrl =
+      'https://ja.wikipedia.org/w/api.php?action=query&format=json&origin=*' +
+      '&prop=pageimages&piprop=thumbnail&pithumbsize=500&redirects=1' +
+      '&titles=' +
+      encodeURIComponent(titles.join('|'));
+
     try {
-      const restUrl = `https://ja.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(wikiTitle)}`;
+      const res = await fetch(apiUrl, { mode: 'cors' });
+      if (!res.ok) return;
+      const json = await res.json();
+      const query = json.query || {};
+
+      // normalized / redirects マッピングを構築して元のタイトルと照合
+      const aliasMap = new Map();
+      (query.normalized || []).forEach((n) => aliasMap.set(n.to, n.from));
+      (query.redirects || []).forEach((r) => {
+        const orig = aliasMap.get(r.from) || r.from;
+        aliasMap.set(r.to, orig);
+      });
+
+      const pages = Object.values(query.pages || {});
+      for (const page of pages) {
+        const thumbUrl = page.thumbnail && page.thumbnail.source;
+        if (!thumbUrl) continue;
+        const origTitle = aliasMap.get(page.title) || page.title;
+        const matched = titleToCastles.get(origTitle) || titleToCastles.get(page.title) || [];
+        for (const c of matched) {
+          memoryCache.set(c.id, thumbUrl);
+          try {
+            await window.CastleDB.setCachedImage(c.id, thumbUrl, CACHE_VERSION);
+          } catch (_) {}
+        }
+      }
+    } catch (_) {
+      // オフライン時は無視
+    }
+  }
+
+  // 個別フォールバック（pageimages で取れなかった城向け：REST API → Wikimedia Commons検索）
+  async function fetchSingleFallback(castle) {
+    const title = castle.wikiTitle || castle.name;
+    // 1. Wikipedia REST Summary API（返却URLをそのまま使用・サイズ改変なし）
+    try {
+      const restUrl = `https://ja.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`;
       const res = await fetch(restUrl, { mode: 'cors' });
       if (res.ok) {
         const json = await res.json();
         const url = (json.thumbnail && json.thumbnail.source) || (json.originalimage && json.originalimage.source);
-        if (url) {
-          // サムネイル幅を800pxに上げて鮮明表示
-          return url.replace(/\/\d+px-/, '/800px-');
-        }
+        if (url) return url;
       }
-    } catch (_) {
-      // フォールバックへ
-    }
+    } catch (_) {}
 
-    // 2. MediaWiki Action API (origin=*)
+    // 2. Wikimedia Commons ファイル検索
     try {
-      const apiUrl = `https://ja.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(wikiTitle)}&prop=pageimages&format=json&pithumbsize=800&redirects=1&origin=*`;
-      const res = await fetch(apiUrl, { mode: 'cors' });
+      const commonsUrl =
+        'https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*' +
+        '&generator=search&gsrnamespace=6&gsrlimit=3' +
+        '&gsrsearch=' +
+        encodeURIComponent(`${castle.name} ${castle.prefecture}`) +
+        '&prop=imageinfo&iiprop=url|mime&iiurlwidth=500';
+      const res = await fetch(commonsUrl, { mode: 'cors' });
       if (res.ok) {
         const json = await res.json();
-        const pages = json.query && json.query.pages;
-        if (pages) {
-          const first = Object.values(pages)[0];
-          if (first && first.thumbnail && first.thumbnail.source) {
-            return first.thumbnail.source;
+        const pages = Object.values((json.query && json.query.pages) || {});
+        for (const p of pages) {
+          const info = p.imageinfo && p.imageinfo[0];
+          if (info && info.mime && info.mime.startsWith('image/') && !info.mime.includes('svg')) {
+            const url = info.thumburl || info.url;
+            if (url) return url;
           }
         }
       }
-    } catch (_) {
-      // オフライン等
-    }
+    } catch (_) {}
+
     return null;
+  }
+
+  // 全100城のキャッシュ読み込み＆未取得分を2リクエストで一括プリフェッチ
+  async function ensurePrefetched(castles) {
+    if (prefetchPromise) return prefetchPromise;
+    prefetchPromise = (async () => {
+      const list = castles || window.CASTLES_DATA || [];
+      const missing = [];
+
+      // 1. IndexedDB キャッシュ読み込み（v2のみ有効）
+      for (const c of list) {
+        if (memoryCache.has(c.id)) continue;
+        try {
+          const cached = await window.CastleDB.getCachedImage(c.id);
+          if (
+            cached &&
+            cached.url &&
+            cached.version === CACHE_VERSION &&
+            Date.now() - cached.fetchedAt < CACHE_TTL
+          ) {
+            memoryCache.set(c.id, cached.url);
+            continue;
+          }
+        } catch (_) {}
+        missing.push(c);
+      }
+
+      // 2. 50件ずつバッチ取得（100城でもわずか2リクエスト！）
+      for (let i = 0; i < missing.length; i += 50) {
+        const chunk = missing.slice(i, i + 50);
+        await fetchBatchPageImages(chunk);
+      }
+    })();
+    return prefetchPromise;
   }
 
   async function getCastleImageUrl(castle) {
     if (memoryCache.has(castle.id)) {
       return memoryCache.get(castle.id);
     }
-    if (inFlight.has(castle.id)) {
-      return inFlight.get(castle.id);
+    await ensurePrefetched(window.CASTLES_DATA);
+    if (memoryCache.has(castle.id)) {
+      return memoryCache.get(castle.id);
     }
 
-    const promise = (async () => {
+    // バッチで画像が無かった城のみ個別フォールバック
+    const fallbackUrl = await fetchSingleFallback(castle);
+    if (fallbackUrl) {
+      memoryCache.set(castle.id, fallbackUrl);
       try {
-        const cached = await window.CastleDB.getCachedImage(castle.id);
-        if (cached && cached.url && Date.now() - cached.fetchedAt < CACHE_TTL) {
-          memoryCache.set(castle.id, cached.url);
-          return cached.url;
-        }
+        await window.CastleDB.setCachedImage(castle.id, fallbackUrl, CACHE_VERSION);
       } catch (_) {}
-
-      const fetched = await fetchFromWikipedia(castle.wikiTitle || castle.name);
-      if (fetched) {
-        memoryCache.set(castle.id, fetched);
-        try {
-          await window.CastleDB.setCachedImage(castle.id, fetched);
-        } catch (_) {}
-        return fetched;
-      }
-      return null;
-    })();
-
-    inFlight.set(castle.id, promise);
-    try {
-      return await promise;
-    } finally {
-      inFlight.delete(castle.id);
+      return fallbackUrl;
     }
+    return null;
   }
 
-  // 画像要素に遅延読み込みで実写真を適用
+  function applyRealImage(imgEl, url) {
+    if (!url || !imgEl) return;
+    imgEl.referrerPolicy = 'no-referrer';
+    const loader = new Image();
+    loader.referrerPolicy = 'no-referrer';
+    loader.onload = () => {
+      // まだ同じ城の要素かつユーザー写真で上書きされていない場合のみ反映
+      if (imgEl.dataset.userPhoto === '1') return;
+      imgEl.src = url;
+      imgEl.classList.add('loaded-photo');
+    };
+    loader.src = url;
+  }
+
+  // 画像要素に実写真を適用
   let observer = null;
   function observeImage(imgEl, castle) {
     imgEl.src = createFallbackSvg(castle);
     imgEl.dataset.castleId = String(castle.id);
+    imgEl.dataset.userPhoto = '0';
 
     if (memoryCache.has(castle.id)) {
       applyRealImage(imgEl, memoryCache.get(castle.id));
       return;
     }
 
-    if (!('IntersectionObserver' in window)) {
+    const loadNow = () => {
       getCastleImageUrl(castle).then((url) => {
         if (url) applyRealImage(imgEl, url);
       });
+    };
+
+    if (!('IntersectionObserver' in window)) {
+      loadNow();
       return;
     }
 
@@ -178,23 +271,15 @@ window.WikiImages = (function () {
             });
           });
         },
-        { rootMargin: '250px' }
+        { rootMargin: '300px' }
       );
     }
     observer.observe(imgEl);
   }
 
-  function applyRealImage(imgEl, url) {
-    const loader = new Image();
-    loader.onload = () => {
-      imgEl.src = url;
-      imgEl.classList.add('loaded-photo');
-    };
-    loader.src = url;
-  }
-
   return {
     createFallbackSvg,
+    ensurePrefetched,
     getCastleImageUrl,
     observeImage
   };
