@@ -33,7 +33,10 @@
   // 初期化
   // ==========================================================
   async function init() {
-    appState.castles = (window.CASTLES_DATA || []).slice().sort((a, b) => a.id - b.id);
+    const hotelsMap = window.CASTLE_HOTELS || {};
+    appState.castles = (window.CASTLES_DATA || [])
+      .map((c) => ({ ...c, hotels: hotelsMap[c.id] || [] }))
+      .sort((a, b) => a.id - b.id);
     try {
       await reloadDB();
     } catch (err) {
@@ -47,6 +50,7 @@
       if (appState.activeTab === 'route') renderRoutePlanner();
       if (appState.activeTab === 'map') renderMap();
       if (appState.activeTab === 'explore') renderCastleList();
+      if (appState.activeModalCastleId) updateModalRouteSection();
     });
     if (window.GDriveSync) {
       window.GDriveSync.subscribe(renderDriveStatusUI);
@@ -399,6 +403,12 @@
             `<button type="button" class="nearby-quick-chip gourmet" data-qgourmet="${i}">＋🍽️ ${escapeHtml(g.name)}</button>`
         )
         .join('')}
+      ${(castle.hotels || [])
+        .map(
+          (h, i) =>
+            `<button type="button" class="nearby-quick-chip hotel" data-qhotel="${i}">＋🏨 ${escapeHtml(h.name)}</button>`
+        )
+        .join('')}
     `;
     chipsWrap.querySelectorAll('[data-qspot]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -412,6 +422,14 @@
         const g = castle.gourmet[Number(btn.dataset.qgourmet)];
         window.RoutePlanner.addStop({ name: g.name, query: g.query, kind: 'gourmet' });
         showToast(`飲食店「${g.name}」を経由地に追加しました`);
+      });
+    });
+    chipsWrap.querySelectorAll('[data-qhotel]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const h = (castle.hotels || [])[Number(btn.dataset.qhotel)];
+        if (!h) return;
+        window.RoutePlanner.addStop({ name: h.name, query: h.query, kind: 'hotel' });
+        showToast(`宿泊施設「${h.name}」を経由地に追加しました`);
       });
     });
   }
@@ -462,7 +480,8 @@
           c.anecdote,
           c.highlights.join(' '),
           c.spots.map((s) => `${s.name} ${s.desc}`).join(' '),
-          c.gourmet.map((g) => `${g.name} ${g.desc}`).join(' ')
+          c.gourmet.map((g) => `${g.name} ${g.desc}`).join(' '),
+          (c.hotels || []).map((h) => `${h.name} ${h.desc}`).join(' ')
         ]
           .join(' ')
           .toLowerCase();
@@ -818,7 +837,7 @@
       return;
     }
 
-    const kindLabel = { castle: '🏯 名城', spot: '⛩️ 観光', gourmet: '🍽️ グルメ', custom: '📍 任意' };
+    const kindLabel = { castle: '🏯 名城', spot: '⛩️ 観光', gourmet: '🍽️ グルメ', hotel: '🏨 宿泊', custom: '📍 任意' };
     let html = '';
 
     if (rState.useCurrentLocation) {
@@ -1033,6 +1052,9 @@
     const showUserHero = !!userCover && !appState.modalHeroPreferWiki;
     const singleMapUrl = window.RoutePlanner.buildPlaceSearchUrl(`${castle.name} ${castle.prefecture}`);
 
+    const routeStops = window.RoutePlanner.getState().stops;
+    const castleInRoute = routeStops.some((s) => s.castleId === castle.id);
+
     const body = document.getElementById('castle-modal-body');
     body.innerHTML = `
       <div class="modal-hero">
@@ -1062,18 +1084,21 @@
           ${st.wantToVisit ? '★ 行きたい登録済' : '☆ 行きたい'}
         </button>
         <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="btn btn-sm btn-primary" id="btn-modal-add-route">🧭 ルートに追加</button>
-          <a class="btn btn-sm btn-outline" href="${singleMapUrl}" target="_blank" rel="noopener noreferrer">📍 地図で見る</a>
+          <button class="btn btn-sm btn-primary ${castleInRoute ? 'btn-added' : ''}" id="btn-modal-add-route">
+            ${castleInRoute ? '✓ ルートに追加済（もう一度追加）' : '🧭 ルートに追加'}
+          </button>
+          <a class="btn btn-sm btn-outline" href="${singleMapUrl}" target="_blank" rel="noopener noreferrer" title="この城の場所だけをGoogleマップで開きます">📍 この城の場所</a>
         </div>
       </div>
 
       <div class="modal-tabs">
         <button class="modal-tab-btn ${appState.activeModalTab === 'overview' ? 'active' : ''}" data-mtab="overview">🏯 城主・逸話・見どころ</button>
-        <button class="modal-tab-btn ${appState.activeModalTab === 'nearby' ? 'active' : ''}" data-mtab="nearby">🍽️ 周辺観光・人気グルメ</button>
+        <button class="modal-tab-btn ${appState.activeModalTab === 'nearby' ? 'active' : ''}" data-mtab="nearby">🍽️ 周辺観光・グルメ・宿泊</button>
         <button class="modal-tab-btn ${appState.activeModalTab === 'records' ? 'active' : ''}" data-mtab="records">📔 訪問記録・写真 (${visits.length})</button>
       </div>
 
       <div class="modal-tab-panel" id="modal-tab-panel"></div>
+      <div id="modal-route-bar-slot"></div>
     `;
 
     // ヒーロー実写真ロード（自分の表紙写真表示中でない場合）
@@ -1131,6 +1156,58 @@
     });
 
     renderModalTabContent(castle, visits, photos);
+    renderModalRouteBar();
+  }
+
+  function renderModalRouteBar() {
+    const slot = document.getElementById('modal-route-bar-slot');
+    if (!slot) return;
+    const rState = window.RoutePlanner.getState();
+    if (rState.stops.length === 0) {
+      slot.innerHTML = '';
+      return;
+    }
+    const prefix = rState.useCurrentLocation ? '現在地 → ' : '';
+    const summary = prefix + rState.stops.map((s) => s.name).join(' → ');
+    const gUrl = window.RoutePlanner.buildGoogleMapsUrl();
+
+    slot.innerHTML = `
+      <div class="modal-route-bar">
+        <div class="modal-route-bar-info">
+          <span class="frb-badge">${rState.stops.length}</span>
+          <span class="modal-route-bar-text" title="${escapeHtml(summary)}">🧭 現在のルート：${escapeHtml(summary)}</span>
+        </div>
+        <div class="modal-route-bar-actions">
+          <button type="button" class="btn btn-sm btn-outline-light" id="modal-open-planner-btn">ルート編集</button>
+          <a class="btn btn-sm btn-gold" href="${gUrl}" target="_blank" rel="noopener noreferrer">🗺️ Googleマップで経路検索</a>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('modal-open-planner-btn').addEventListener('click', () => {
+      closeCastleModal();
+      switchTab('route');
+    });
+  }
+
+  function updateModalRouteSection() {
+    renderModalRouteBar();
+    const castle = appState.castles.find((c) => c.id === appState.activeModalCastleId);
+    if (!castle) return;
+    const stops = window.RoutePlanner.getState().stops;
+
+    const addCastleBtn = document.getElementById('btn-modal-add-route');
+    if (addCastleBtn) {
+      const inRoute = stops.some((s) => s.castleId === castle.id);
+      addCastleBtn.classList.toggle('btn-added', inRoute);
+      addCastleBtn.textContent = inRoute ? '✓ ルートに追加済（もう一度追加）' : '🧭 ルートに追加';
+    }
+
+    if (appState.activeModalTab === 'nearby') {
+      const visits = appState.visits.filter((v) => v.castleId === castle.id);
+      const photos = appState.photos.filter((p) => p.castleId === castle.id);
+      renderModalTabContent(castle, visits, photos);
+    }
   }
 
   function refreshAllViewsAfterStateChange() {
@@ -1182,25 +1259,32 @@
     }
 
     if (appState.activeModalTab === 'nearby') {
+      const currentStopQueries = new Set(window.RoutePlanner.getState().stops.map((s) => s.query));
+      const hotels = castle.hotels || [];
+      const hotelSearchUrl = window.RoutePlanner.buildPlaceSearchUrl(`${castle.name} ${castle.prefecture} 周辺 ホテル 旅館`);
+
       panel.innerHTML = `
         <div class="poi-section">
           <h3>⛩️ 近隣の観光スポット</h3>
           <div class="poi-grid">
             ${castle.spots
-              .map(
-                (s, idx) => `
-              <div class="poi-card">
-                <div>
-                  <div class="poi-name">${escapeHtml(s.name)}</div>
-                  <p class="poi-desc">${escapeHtml(s.desc)}</p>
-                </div>
-                <div class="poi-actions">
-                  <button class="btn btn-sm btn-primary" data-add-spot="${idx}">＋ 経由地に追加</button>
-                  <a class="btn btn-sm btn-outline" href="${window.RoutePlanner.buildPlaceSearchUrl(s.query)}" target="_blank" rel="noopener noreferrer">地図で見る</a>
-                </div>
-              </div>
-            `
-              )
+              .map((s, idx) => {
+                const added = currentStopQueries.has(s.query);
+                return `
+                  <div class="poi-card">
+                    <div>
+                      <div class="poi-name">${escapeHtml(s.name)}</div>
+                      <p class="poi-desc">${escapeHtml(s.desc)}</p>
+                    </div>
+                    <div class="poi-actions">
+                      <button class="btn btn-sm btn-primary ${added ? 'btn-added' : ''}" data-add-spot="${idx}">
+                        ${added ? '✓ 経由地に追加済' : '＋ 経由地に追加'}
+                      </button>
+                      <a class="btn btn-sm btn-outline" href="${window.RoutePlanner.buildPlaceSearchUrl(s.query)}" target="_blank" rel="noopener noreferrer">場所を見る</a>
+                    </div>
+                  </div>
+                `;
+              })
               .join('')}
           </div>
         </div>
@@ -1209,20 +1293,51 @@
           <h3>🍽️ 人気の飲食店・ご当地グルメ</h3>
           <div class="poi-grid">
             ${castle.gourmet
-              .map(
-                (g, idx) => `
-              <div class="poi-card">
-                <div>
-                  <div class="poi-name">${escapeHtml(g.name)}</div>
-                  <p class="poi-desc">${escapeHtml(g.desc)}</p>
-                </div>
-                <div class="poi-actions">
-                  <button class="btn btn-sm btn-secondary" data-add-gourmet="${idx}">＋ 経由地に追加</button>
-                  <a class="btn btn-sm btn-outline" href="${window.RoutePlanner.buildPlaceSearchUrl(g.query)}" target="_blank" rel="noopener noreferrer">地図で見る</a>
-                </div>
-              </div>
-            `
-              )
+              .map((g, idx) => {
+                const added = currentStopQueries.has(g.query);
+                return `
+                  <div class="poi-card">
+                    <div>
+                      <div class="poi-name">${escapeHtml(g.name)}</div>
+                      <p class="poi-desc">${escapeHtml(g.desc)}</p>
+                    </div>
+                    <div class="poi-actions">
+                      <button class="btn btn-sm btn-secondary ${added ? 'btn-added' : ''}" data-add-gourmet="${idx}">
+                        ${added ? '✓ 経由地に追加済' : '＋ 経由地に追加'}
+                      </button>
+                      <a class="btn btn-sm btn-outline" href="${window.RoutePlanner.buildPlaceSearchUrl(g.query)}" target="_blank" rel="noopener noreferrer">場所を見る</a>
+                    </div>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        </div>
+
+        <div class="poi-section">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <h3 style="margin:0;">🏨 近隣の宿泊施設・拠点ホテル</h3>
+            <a class="btn btn-sm btn-outline" href="${hotelSearchUrl}" target="_blank" rel="noopener noreferrer">🔍 Googleマップで周辺ホテルをもっと探す</a>
+          </div>
+          <div class="poi-grid">
+            ${hotels
+              .map((h, idx) => {
+                const added = currentStopQueries.has(h.query);
+                return `
+                  <div class="poi-card">
+                    <div>
+                      <div class="poi-name">${escapeHtml(h.name)}</div>
+                      <p class="poi-desc">${escapeHtml(h.desc)}</p>
+                    </div>
+                    <div class="poi-actions">
+                      <button class="btn btn-sm btn-hotel ${added ? 'btn-added' : ''}" data-add-hotel="${idx}">
+                        ${added ? '✓ 経由地に追加済' : '＋ 経由地に追加'}
+                      </button>
+                      <a class="btn btn-sm btn-outline" href="${window.RoutePlanner.buildPlaceSearchUrl(h.query)}" target="_blank" rel="noopener noreferrer">場所を見る</a>
+                    </div>
+                  </div>
+                `;
+              })
               .join('')}
           </div>
         </div>
@@ -1240,6 +1355,14 @@
           const g = castle.gourmet[Number(btn.dataset.addGourmet)];
           window.RoutePlanner.addStop({ name: g.name, query: g.query, kind: 'gourmet' });
           showToast(`飲食店「${g.name}」を経由地に追加しました`);
+        });
+      });
+      panel.querySelectorAll('[data-add-hotel]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const h = hotels[Number(btn.dataset.addHotel)];
+          if (!h) return;
+          window.RoutePlanner.addStop({ name: h.name, query: h.query, kind: 'hotel' });
+          showToast(`宿泊施設「${h.name}」を経由地に追加しました`);
         });
       });
       return;

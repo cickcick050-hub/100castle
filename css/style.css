@@ -1350,6 +1350,79 @@ button, input, select, textarea {
   border-color: var(--gold);
 }
 
+.nearby-quick-chip.hotel {
+  border-color: #d6c5eb;
+  background: #f5effb;
+  color: #5b3b8c;
+}
+
+.nearby-quick-chip.hotel:hover {
+  background: #5b3b8c;
+  color: #fff;
+  border-color: #5b3b8c;
+}
+
+.btn-hotel {
+  background: #5b3b8c;
+  color: #fff;
+}
+.btn-hotel:hover {
+  background: #472c70;
+}
+
+.btn-added {
+  background: var(--matcha) !important;
+  color: #fff !important;
+  border-color: var(--matcha) !important;
+}
+
+/* モーダル下部固定ルートバー */
+.modal-route-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 12;
+  background: linear-gradient(135deg, #182e44 0%, #244563 100%);
+  color: #fff;
+  padding: 12px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 2px solid rgba(255, 217, 142, 0.5);
+  box-shadow: 0 -6px 20px rgba(15, 28, 42, 0.25);
+}
+
+.modal-route-bar-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.modal-route-bar-text {
+  font-size: 0.85rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.modal-route-bar-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .modal-route-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .modal-route-bar-actions {
+    justify-content: flex-end;
+  }
+}
+
 .photo-thumb-del {
   position: absolute;
   top: 4px;
@@ -1447,6 +1520,7 @@ button, input, select, textarea {
 .stop-kind-tag.castle { background: #e8eef5; color: var(--indigo); }
 .stop-kind-tag.spot { background: var(--matcha-soft); color: var(--matcha); }
 .stop-kind-tag.gourmet { background: var(--gold-soft); color: #8c6216; }
+.stop-kind-tag.hotel { background: #f2ecf8; color: #5b3b8c; }
 .stop-kind-tag.custom { background: var(--bg-subtle); color: var(--ink-muted); }
 
 .stop-role-label {

@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Shippori+Mincho:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/style.css?v=4" />
 </head>
 <body>
   <!-- ヘッダー -->
@@ -176,11 +176,12 @@
               <button class="mini-tab" data-addtype="castle">🏯 100名城から追加</button>
             </div>
             <div id="add-stop-custom" class="add-stop-form">
-              <input type="text" id="custom-stop-input" placeholder="出発地・経由地を入力（例：東京駅、〇〇ホテル、〇〇インター、飲食店名など）" />
+              <input type="text" id="custom-stop-input" placeholder="出発地・経由地を入力（例：東京駅、〇〇ホテル、〇〇旅館、飲食店名など）" />
               <select id="custom-stop-kind">
                 <option value="custom">任意の場所</option>
                 <option value="gourmet">飲食店</option>
                 <option value="spot">観光スポット</option>
+                <option value="hotel">宿泊施設</option>
               </select>
               <button class="btn btn-primary" id="btn-add-custom-stop">＋ 追加</button>
             </div>
@@ -212,9 +213,9 @@
           <div class="route-tips-box">
             <h4>💡 便利な使い方</h4>
             <ul>
-              <li>各城の詳細ページにある<strong>「近隣の観光スポット」</strong>や<strong>「人気の飲食店」</strong>からも、ワンクリックで経由地に追加できます。</li>
+              <li>各城の詳細ページにある<strong>「近隣の観光スポット」「人気の飲食店」「近隣の宿泊施設」</strong>からも、ワンクリックで経由地に追加できます。</li>
               <li>経由地カードは<strong>ドラッグ＆ドロップ</strong>または <strong>↑ ↓ ボタン</strong>で自由に順番を変更できます。</li>
-              <li>複数城を車でハシゴする際は<strong>「✨ 近い順に並替」</strong>が便利です。</li>
+              <li>追加後は下の赤い<strong>「🗺️ Googleマップで交通経路を検索する」</strong>ボタンを押すと、すべての経由地を含んだルートがGoogleマップで開きます。</li>
             </ul>
           </div>
         </aside>
@@ -230,7 +231,7 @@
     </div>
     <div class="frb-actions">
       <button class="btn btn-sm btn-outline-light" id="frb-open-planner">ルート編集</button>
-      <a class="btn btn-sm btn-gold" id="frb-open-gmaps" href="#" target="_blank" rel="noopener noreferrer">🗺️ Googleマップで検索</a>
+      <a class="btn btn-sm btn-gold" id="frb-open-gmaps" href="#" target="_blank" rel="noopener noreferrer">🗺️ Googleマップで経路検索</a>
     </div>
   </div>
 
@@ -312,16 +313,17 @@
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 
   <!-- データ＆アプリスクリプト（file://でも動作する通常script構成） -->
-  <script src="js/config.js?v=3"></script>
-  <script src="js/data/castles_1.js?v=3"></script>
-  <script src="js/data/castles_2.js?v=3"></script>
-  <script src="js/data/castles_3.js?v=3"></script>
-  <script src="js/data/castles_4.js?v=3"></script>
-  <script src="js/db.js?v=3"></script>
-  <script src="js/gdriveSync.js?v=3"></script>
-  <script src="js/wikiImages.js?v=3"></script>
-  <script src="js/map.js?v=3"></script>
-  <script src="js/routePlanner.js?v=3"></script>
-  <script src="js/app.js?v=3"></script>
+  <script src="js/config.js?v=4"></script>
+  <script src="js/data/castles_1.js?v=4"></script>
+  <script src="js/data/castles_2.js?v=4"></script>
+  <script src="js/data/castles_3.js?v=4"></script>
+  <script src="js/data/castles_4.js?v=4"></script>
+  <script src="js/data/castle_hotels.js?v=4"></script>
+  <script src="js/db.js?v=4"></script>
+  <script src="js/gdriveSync.js?v=4"></script>
+  <script src="js/wikiImages.js?v=4"></script>
+  <script src="js/map.js?v=4"></script>
+  <script src="js/routePlanner.js?v=4"></script>
+  <script src="js/app.js?v=4"></script>
 </body>
 </html>
