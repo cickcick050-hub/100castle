@@ -1036,7 +1036,7 @@
     const body = document.getElementById('castle-modal-body');
     body.innerHTML = `
       <div class="modal-hero">
-        <img id="modal-hero-img" src="${showUserHero ? userCover.dataUrl : window.WikiImages.createFallbackSvg(castle)}" alt="${escapeHtml(castle.name)}" referrerpolicy="no-referrer" />
+        <img id="modal-hero-img" src="${showUserHero ? userCover.dataUrl : window.WikiImages.createFallbackSvg(castle)}" alt="${escapeHtml(castle.name)}" />
         ${
           userCover
             ? `<button type="button" class="hero-photo-switch" id="btn-hero-photo-switch">
@@ -1079,11 +1079,7 @@
     // ヒーロー実写真ロード（自分の表紙写真表示中でない場合）
     const heroImg = document.getElementById('modal-hero-img');
     if (!showUserHero) {
-      window.WikiImages.getCastleImageUrl(castle).then((url) => {
-        if (url && document.getElementById('modal-hero-img') === heroImg) {
-          heroImg.src = url;
-        }
-      });
+      window.WikiImages.applyCastleHeroImage(heroImg, castle);
     }
 
     const heroSwitchBtn = document.getElementById('btn-hero-photo-switch');
